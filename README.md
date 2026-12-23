@@ -17,8 +17,9 @@ Turn-by-turn navigation is still Google Maps (two-wheeler mode). GroupRide just 
 
 ## Install (each rider, about 5 minutes; do it before the ride, on Wi-Fi)
 
-1. Send `GroupRide.apk` to everyone (WhatsApp as a *document*, Google Drive, or USB).
-2. Open it on the phone. If Android asks, allow **"Install unknown apps"** for WhatsApp/Files, then tap **Install**.
+1. On each phone, open **https://github.com/sonu-simon/groupride/releases/latest/download/GroupRide.apk**
+   (or send `GroupRide.apk` on WhatsApp as a *document*).
+2. Open the downloaded file. If Android asks, allow **"Install unknown apps"** for WhatsApp/Files, then tap **Install**.
    If Play Protect warns about an unknown app, tap **More details → Install anyway**.
 3. Open **GroupRide** and go through the **Setup (one time)** list. Tap **Allow** on each:
    - **Location**: choose *While using the app* → *Precise*
