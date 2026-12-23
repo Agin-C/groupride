@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#020617">
+<title>GroupRide Live</title>
+<meta name="description" content="Follow a GroupRide motorcycle trip live on the map.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+  :root {
+    --bg: #020617; --card: #0E1223; --muted: #1A1E2F; --border: #334155;
+    --fg: #F8FAFC; --fg-muted: #94A3B8; --primary: #2563EB;
+    --ahead: #4ADE80; --behind: #FBBF24; --alert: #F87171; --banner: #FFC857; --on-banner: #111111;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; min-height: 100%; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+    padding-top: max(12px, env(safe-area-inset-top)); background: var(--card); border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 18px; margin: 0; font-weight: 700; }
+  .dest { color: var(--fg-muted); font-size: 14px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; letter-spacing: .04em; }
+  .status i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--fg-muted); }
+  .status.live { color: var(--ahead); } .status.live i { background: var(--ahead); }
+  .status.wait { color: var(--behind); } .status.wait i { background: var(--behind); }
+  .status.off { color: var(--alert); } .status.off i { background: var(--alert); }
+  main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  #map { height: 58vh; min-height: 280px; background: #dfe6ee; }
+  .panel { padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+  .banner { display: none; align-items: center; gap: 10px; background: var(--banner); color: var(--on-banner);
+    font-weight: 700; border-radius: 12px; padding: 12px 14px; }
+  .banner svg { flex: none; }
+  .row { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 12px 14px; min-height: 64px; cursor: pointer; width: 100%; color: inherit; text-align: left; font: inherit; }
+  .row:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+  .row:active { background: var(--muted); }
+  .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; border: 2px solid #fff; }
+  .who { flex: 1; min-width: 0; }
+  .name { font-weight: 700; font-size: 17px; }
+  .sub { color: var(--fg-muted); font-size: 14px; }
+  .sub.alert { color: var(--alert); font-weight: 600; }
+  .right { text-align: right; flex: none; }
+  .km { font-weight: 700; font-size: 18px; }
+  .eta { color: var(--fg-muted); font-size: 13px; }
+  .actions { display: flex; gap: 8px; }
+  button.btn { min-height: 48px; padding: 10px 16px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--muted); color: var(--fg); font: 600 15px system-ui, sans-serif; cursor: pointer; }
+  button.btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+  .empty, .note { color: var(--fg-muted); font-size: 14px; }
+  .regroup { display: none; align-items: center; gap: 10px; border: 2px solid var(--banner); background: var(--card);
+    border-radius: 12px; padding: 10px 14px; font-weight: 600; }
+  .msgs { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--fg-muted); }
+  .msgs b { color: var(--fg); }
+  h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-muted); margin: 4px 0 0; }
+  .help { max-width: 560px; margin: 40px auto; padding: 0 16px; }
+  .leaflet-container { font: inherit; }
+  @media (min-width: 900px) {
+    main { flex-direction: row; }
+    #map { height: auto; flex: 1; }
+    .panel { width: 400px; overflow-y: auto; border-left: 1px solid var(--border); }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>GroupRide Live</h1>
+  <span class="dest" id="dest"></span>
+  <span class="status wait" id="status" role="status" aria-live="polite"><i aria-hidden="true"></i><span>CONNECTING</span></span>
+</header>
+<main id="app">
+  <div id="map" role="region" aria-label="Map of the riders"></div>
+  <section class="panel">
+    <div class="banner" id="banner" role="status" aria-live="polite"></div>
+    <div class="regroup" id="regroup"></div>
+    <div class="actions">
+      <button class="btn" id="fit" type="button">Show everyone</button>
+    </div>
+    <div id="riders"><p class="empty" id="empty">Waiting for the riders’ live positions…</p></div>
+    <h2>Messages from the group</h2>
+    <div class="msgs" id="msgs"><span class="note">No messages yet.</span></div>
+    <p class="note">Updates every few seconds while the riders have signal. Positions are encrypted; only people with this link can see them.</p>
+  </section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+(() => {
+  "use strict";
+  const SERVERS = [
+    { name: "HiveMQ", url: "wss://broker.hivemq.com:8884/mqtt" },
+    { name: "EMQX", url: "wss://broker.emqx.io:8084/mqtt" },
+    { name: "shiftr", url: "wss://public.cloud.shiftr.io:443", username: "public", password: "public" },
+  ];
+  const COLORS = ["#4FC3F7", "#F06292", "#BA68C8", "#FFD54F", "#4DB6AC", "#FF8A65", "#9575CD", "#AED581"];
+  const ICONS = { // Material icon paths (same set as the app)
+    fuel: "M19.77,7.23l0.01,-0.01 -3.72,-3.72L15,4.56l2.11,2.11c-0.94,0.36 -1.61,1.26 -1.61,2.33 0,1.38 1.12,2.5 2.5,2.5 0.36,0 0.69,-0.08 1,-0.21v7.21c0,0.55 -0.45,1 -1,1s-1,-0.45 -1,-1V14c0,-1.1 -0.9,-2 -2,-2h-1V5c0,-1.1 -0.9,-2 -2,-2H6c-1.1,0 -2,0.9 -2,2v16h10v-7.5h1.5v5c0,1.38 1.12,2.5 2.5,2.5s2.5,-1.12 2.5,-2.5V9c0,-0.69 -0.28,-1.32 -0.73,-1.77zM12,10H6V5h6v5zM18,10c-0.55,0 -1,-0.45 -1,-1s0.45,-1 1,-1 1,0.45 1,1 -0.45,1 -1,1z",
+    tea: "M20,3H4v10c0,2.21 1.79,4 4,4h6c2.21,0 4,-1.79 4,-4v-3h2c1.11,0 2,-0.9 2,-2V5c0,-1.11 -0.89,-2 -2,-2zM20,8h-2V5h2v3zM2,21h18v-2H2v2z",
+    food: "M11,9H9V2H7v7H5V2H3v7c0,2.12 1.66,3.84 3.75,3.97V22h2.5v-9.03C11.34,12.84 13,11.12 13,9V2h-2v7zM16,6v8h2.5v8H21V2c-2.76,0 -5,2.24 -5,4z",
+    help: "M1,21h22L12,2 1,21zM13,18h-2v-2h2v2zM13,14h-2v-4h2v4z",
+    ok: "M1,21h4L5,9L1,9v12zM23,10c0,-1.1 -0.9,-2 -2,-2h-6.31l0.95,-4.57 0.03,-0.32c0,-0.41 -0.17,-0.79 -0.44,-1.06L14.17,1 7.59,7.59C7.22,7.95 7,8.45 7,9v10c0,1.1 0.9,2 2,2h9c0.83,0 1.54,-0.5 1.84,-1.22l3.02,-7.05c0.09,-0.23 0.14,-0.47 0.14,-0.73v-2z",
+    regroup: "M14.4,6L14,4H5v17h2v-7h5.6l0.4,2h7V6z",
+    msg: "M20,2H4c-1.1,0 -1.99,0.9 -1.99,2L2,22l4,-4h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM6,9h12v2H6V9zM14,14H6v-2h8v2zM18,8H6V6h12v2z",
+  };
+  const $ = (id) => document.getElementById(id);
+  const enc = new TextEncoder(), dec = new TextDecoder();
+
+  // ---- watch code from the link (#w=...), never sent to the web host ----
+  const params = new URLSearchParams(location.hash.slice(1) || location.search.slice(1));
+  const code = (params.get("w") || "").trim().toLowerCase();
+  if (!/^[0-9a-f]{12,64}$/.test(code)) {
+    document.getElementById("app").innerHTML = '<div class="help"><h2>Link incomplete</h2><p>Ask one of the riders to send you the live link again from the GroupRide app (“Share live link with family”). It ends with <code>#w=</code> followed by a code.</p></div>';
+    setStatus("off", "NO CODE");
+    return;
+  }
+
+  const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const sha256 = (s) => crypto.subtle.digest("SHA-256", enc.encode(s));
+
+  // ---- map ----
+  const map = L.map("map", { zoomControl: true }).setView([12.97, 79.0], 7);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }).addTo(map);
+  let fitted = false, userMoved = false, destMarker = null, dest = null;
+  map.on("dragstart zoomstart", (e) => { if (e.originalEvent || e.type === "dragstart") userMoved = true; });
+
+  const riders = new Map(); // id -> rider
+  const messages = [];
+  const seenMsg = new Map();
+  let nextColor = 0;
+
+  function rider(id) {
+    let r = riders.get(id);
+    if (!r) {
+      const color = COLORS[nextColor++ % COLORS.length];
+      r = { id, name: "Rider", color, lat: null, lon: null, t: 0, sp: 0, rem: null, b: null,
+            trail: [], moveT: 0, moveLat: null, moveLon: null, hist: [] };
+      r.line = L.polyline([], { color, weight: 4, opacity: 0.8 }).addTo(map);
+      r.marker = L.circleMarker([0, 0], { radius: 9, color: "#fff", weight: 3, fillColor: color, fillOpacity: 1 });
+      r.marker.bindTooltip("", { permanent: true, direction: "top", offset: [0, -10], className: "" });
+      riders.set(id, r);
+    }
+    return r;
+  }
+
+  function dist(la1, lo1, la2, lo2) {
+    const R = 6371008.8, d = Math.PI / 180;
+    const a = Math.sin((la2 - la1) * d / 2) ** 2 + Math.cos(la1 * d) * Math.cos(la2 * d) * Math.sin((lo2 - lo1) * d / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+
+  function decodePolyline(s) {
+    const pts = []; let i = 0, lat = 0, lng = 0;
+    while (i < s.length) {
+      for (const which of [0, 1]) {
+        let result = 0, shift = 0, b;
+        do { b = s.charCodeAt(i++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20 && i < s.length);
+        const v = (result & 1) ? ~(result >> 1) : (result >> 1);
+        if (which === 0) lat += v; else lng += v;
+      }
+      pts.push([lat / 1e5, lng / 1e5]);
+    }
+    return pts;
+  }
+
+  function onPos(id, o) {
+    const r = rider(id);
+    r.name = o.n || r.name;
+    if (o.t <= r.t) return;                       // duplicate via another server
+    r.t = o.t; r.lat = o.la; r.lon = o.lo; r.sp = o.sp || 0;
+    if (typeof o.rem === "number") r.rem = o.rem;
+    if (typeof o.b === "number") r.b = o.b;
+    if (r.moveLat === null || dist(r.moveLat, r.moveLon, r.lat, r.lon) > 50) { r.moveT = r.t; r.moveLat = r.lat; r.moveLon = r.lon; }
+    const last = r.trail[r.trail.length - 1];
+    if (!last || dist(last[0], last[1], r.lat, r.lon) > 25) r.trail.push([r.lat, r.lon]);
+    r.hist.push([r.t, r.lat, r.lon]);
+    while (r.hist.length && r.hist[0][0] < r.t - 20 * 60000) r.hist.shift();
+    r.line.setLatLngs(r.trail);
+    r.marker.setLatLng([r.lat, r.lon]);
+    if (!map.hasLayer(r.marker)) r.marker.addTo(map);
+    r.marker.setTooltipContent(escapeHtml(r.name));
+    if (!fitted) { fitted = true; setTimeout(fitAll, 300); }
+  }
+
+  function onTrack(id, o) {
+    const r = rider(id);
+    r.name = o.n || r.name;
+    const pts = decodePolyline(o.p || "");
+    if (pts.length > r.trail.length) {           // backfilled history is longer than what we've seen live
+      if (r.lat !== null) pts.push([r.lat, r.lon]);
+      r.trail = pts;
+      r.line.setLatLngs(r.trail);
+    }
+  }
+
+  function onDest(o) {
+    if (dest && o.t <= dest.t) return;
+    dest = o;
+    $("dest").textContent = "→ " + String(o.name || "Destination").split(",")[0];
+    if (destMarker) destMarker.remove();
+    destMarker = L.marker([o.dla, o.dlo], { title: o.name, alt: "Destination" }).addTo(map).bindTooltip(escapeHtml(o.name || "Destination"));
+  }
+
+  let regroup = null, regroupMarker = null;
+  function onRegroup(o) {
+    if (regroup && o.t <= regroup.t) return;
+    regroup = o;
+    if (regroupMarker) { regroupMarker.remove(); regroupMarker = null; }
+    if (o.on) {
+      const icon = L.divIcon({ className: "", iconSize: [28, 28], iconAnchor: [4, 28],
+        html: '<svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path fill="#FFC857" stroke="#111" stroke-width="1" d="M14.4,6L14,4H5v17h2v-7h5.6l0.4,2h7V6z"/></svg>' });
+      regroupMarker = L.marker([o.la, o.lo], { icon, title: "Regroup point", alt: "Regroup point" }).addTo(map)
+        .bindTooltip("Regroup: " + escapeHtml(o.name || ""), { direction: "top" });
+      messages.push({ name: o.by || "Rider", text: "Regroup at " + (o.name || "a spot"), key: "regroup", t: o.t });
+    }
+    render();
+  }
+
+  function onMsg(id, o) {
+    const last = seenMsg.get(id) || 0;
+    if (o.t <= last) return;
+    seenMsg.set(id, o.t);
+    messages.push({ name: o.n || "Rider", text: o.x || "", key: o.k || "msg", t: o.t });
+    messages.sort((a, b) => a.t - b.t);
+    while (messages.length > 20) messages.shift();
+    render();
+  }
+
+  // ---- crypto + servers ----
+  let key, base;
+  const live = new Set();
+
+  async function start() {
+    const kbytes = await sha256("groupride-watchkey-v1|" + code);
+    key = await crypto.subtle.importKey("raw", kbytes, "AES-GCM", false, ["decrypt"]);
+    base = "grpride/v1/" + hex(await sha256("groupride-watchroom-v1|" + code)).slice(0, 24) + "/";
+    for (const s of SERVERS) {
+      const c = mqtt.connect(s.url, {
+        clientId: "gr-view-" + Math.random().toString(16).slice(2, 10),
+        username: s.username, password: s.password,
+        clean: true, reconnectPeriod: 5000, connectTimeout: 10000, keepalive: 30,
+      });
+      c.on("connect", () => { live.add(s.name); c.subscribe(base + "#"); updateStatus(); });
+      c.on("close", () => { live.delete(s.name); updateStatus(); });
+      c.on("error", () => {});
+      c.on("message", (topic, payload) => handle(topic, payload));
+    }
+  }
+
+  async function handle(topic, payload) {
+    if (!topic.startsWith(base)) return;
+    const [kind, id = ""] = topic.slice(base.length).split("/");
+    if (!payload || payload.length === 0) {       // rider removed
+      if (kind === "p" && riders.has(id)) { const r = riders.get(id); r.marker.remove(); r.line.remove(); riders.delete(id); render(); }
+      return;
+    }
+    try {
+      const bytes = new Uint8Array(payload);
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12), tagLength: 128 }, key, bytes.slice(12));
+      const o = JSON.parse(dec.decode(plain));
+      if (kind === "p") onPos(id, o);
+      else if (kind === "t") onTrack(id, o);
+      else if (kind === "d") onDest(o);
+      else if (kind === "m") onMsg(id, o);
+      else if (kind === "g") onRegroup(o);
+      render();
+    } catch (e) { /* not for us / corrupted */ }
+  }
+
+  // ---- rendering ----
+  function setStatus(cls, text) {
+    const el = $("status");
+    el.className = "status " + cls;
+    el.querySelector("span").textContent = text;
+  }
+  function updateStatus() {
+    if (live.size === 0) setStatus("off", "OFFLINE");
+    else setStatus(riders.size ? "live" : "wait", riders.size ? "LIVE" : "WAITING");
+  }
+  function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  function ago(ms) {
+    const m = Math.round(ms / 60000);
+    if (ms < 60000) return "just now";
+    if (m < 60) return m + " min ago";
+    return Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min ago";
+  }
+  function fmtKm(m) { return m < 950 ? Math.round(m / 10) * 10 + " m" : (m < 100000 ? (m / 1000).toFixed(1) : Math.round(m / 1000)) + " km"; }
+  function fmtDur(min) { min = Math.round(min); return min < 60 ? min + " min" : Math.floor(min / 60) + " h " + String(min % 60).padStart(2, "0"); }
+
+  function avgSpeed(r) {                     // m/s over the last ~20 min
+    if (r.hist.length < 2) return 0;
+    let d = 0;
+    for (let i = 1; i < r.hist.length; i++) d += dist(r.hist[i - 1][1], r.hist[i - 1][2], r.hist[i][1], r.hist[i][2]);
+    const dt = (r.hist[r.hist.length - 1][0] - r.hist[0][0]) / 1000;
+    return dt > 120 ? d / dt : 0;
+  }
+
+  function render() {
+    const now = Date.now();
+    const list = [...riders.values()].filter((r) => r.lat !== null);
+    list.sort((a, b) => (a.rem ?? 1e12) - (b.rem ?? 1e12) || a.name.localeCompare(b.name));
+    $("empty").style.display = list.length ? "none" : "block";
+    const box = $("riders");
+    box.querySelectorAll(".row").forEach((n) => n.remove());
+    for (const r of list) {
+      const age = now - r.t;
+      let sub, alert = false;
+      if (age > 3 * 60000) { sub = "Last update " + ago(age) + " (no signal)"; alert = true; }
+      else if (now - r.moveT > 2 * 60000) { sub = "Stopped for " + fmtDur((now - r.moveT) / 60000); alert = true; }
+      else sub = "Moving · " + Math.round(r.sp * 3.6) + " km/h";
+      if (typeof r.b === "number") { sub += " · battery " + r.b + "%"; if (r.b <= 20) alert = true; }
+      if (regroup && regroup.on) sub += " · " + fmtKm(dist(r.lat, r.lon, regroup.la, regroup.lo)) + " to regroup";
+      let km = "", eta = "";
+      if (typeof r.rem === "number") {
+        km = fmtKm(r.rem) + " to go";
+        const v = avgSpeed(r) > 5.5 ? avgSpeed(r) : 11;   // fall back to ~40 km/h
+        const t = new Date(now + (r.rem / v) * 1000);
+        eta = r.rem > 500 ? "ETA ~" + t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Arrived";
+      }
+      const row = document.createElement("button");
+      row.className = "row";
+      row.type = "button";
+      row.setAttribute("aria-label", r.name + ". " + sub + (km ? ". " + km + ". " + eta : "") + ". Show on map.");
+      row.innerHTML = '<span class="dot" style="background:' + r.color + '"></span>' +
+        '<span class="who"><span class="name">' + escapeHtml(r.name) + '</span><br><span class="sub' + (alert ? " alert" : "") + '">' + escapeHtml(sub) + '</span></span>' +
+        (km ? '<span class="right"><span class="km">' + km + '</span><br><span class="eta">' + eta + '</span></span>' : "");
+      row.addEventListener("click", () => { userMoved = true; map.setView([r.lat, r.lon], 14); });
+      box.appendChild(row);
+    }
+    // messages
+    const recent = messages.slice(-5).reverse();
+    $("msgs").innerHTML = recent.length ? recent.map((m) => "<div><b>" + escapeHtml(m.name) + ":</b> " + escapeHtml(m.text) + " · " + ago(now - m.t) + "</div>").join("") : '<span class="note">No messages yet.</span>';
+    const rg = $("regroup");
+    if (regroup && regroup.on) {
+      rg.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="#FFC857" d="M14.4,6L14,4H5v17h2v-7h5.6l0.4,2h7V6z"/></svg><span>Regroup point: ' +
+        escapeHtml(regroup.name || "") + ' <span class="sub">· set by ' + escapeHtml(regroup.by || "a rider") + '</span></span>';
+      rg.style.display = "flex";
+    } else rg.style.display = "none";
+    const last = messages[messages.length - 1];
+    const banner = $("banner");
+    if (last && now - last.t < 15 * 60000) {
+      const path = ICONS[last.key] || ICONS.msg;
+      banner.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="#111" d="' + path + '"/></svg><span>' +
+        escapeHtml(last.name) + ": " + escapeHtml(last.text) + " · " + ago(now - last.t) + "</span>";
+      banner.style.display = "flex";
+    } else banner.style.display = "none";
+    updateStatus();
+  }
+
+  function fitAll() {
+    const pts = [...riders.values()].filter((r) => r.lat !== null).map((r) => [r.lat, r.lon]);
+    if (dest) pts.push([dest.dla, dest.dlo]);
+    if (regroup && regroup.on) pts.push([regroup.la, regroup.lo]);
+    if (pts.length === 1) map.setView(pts[0], 13);
+    else if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 15 });
+  }
+  $("fit").addEventListener("click", () => { userMoved = false; fitAll(); });
+  setInterval(() => { render(); if (!userMoved && riders.size) fitAll(); }, 10000);
+
+  if (!window.crypto || !crypto.subtle) {
+    $("empty").textContent = "This browser can't decrypt the live positions. Please open the link in Chrome or Safari.";
+    return;
+  }
+  start();
+})();
+</script>
+</body>
+</html>
