@@ -18,11 +18,7 @@ The brief gives the path of this change's worktree. Work only there, never in th
 - Temporary files go in the scratchpad path from the brief, not in the repo.
 
 ## Build and test
-```bash
-export JAVA_HOME=$(/usr/libexec/java_home -v 17)
-./gradlew -q testDebugUnitTest assembleDebug > <scratchpad>/build.log 2>&1; echo "exit=$?"
-```
-The default Java is too new, so always set `JAVA_HOME`. Exit 0 is a pass: don't open the log. On failure, read only the error lines. While iterating, run one test class with `--tests '*Name*'`, and do the full run once at the end.
+`cd <worktree> && scripts/dev.sh build` runs the unit tests and builds the APK. It prints one line on success and only the errors on failure. While iterating, run one test class with `scripts/dev.sh build testDebugUnitTest --tests '*Name*'`, and do the full run once at the end.
 
 ## Report (under 15 lines)
 - commit id, and files changed, one line each on what and why

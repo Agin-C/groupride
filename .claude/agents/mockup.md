@@ -15,12 +15,7 @@ You mock up one UI change for GroupRide, an Android app that riders use outdoors
 - Static only, unless the brief asks for interaction.
 
 ## Check
-Take one screenshot of the whole page, look at it once, and fix what is wrong. Headless Chrome may not exit by itself, so stop it:
-```bash
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --user-data-dir=<scratchpad>/chrome \
-  --screenshot=<scratchpad>/mockup.png --window-size=1200,900 file://<scratchpad>/mockup.html >/dev/null 2>&1 & P=$!
-sleep 8; kill $P 2>/dev/null
-```
+Take one screenshot of the whole page, look at it once, and fix what is wrong. From the repo: `scripts/dev.sh shot <page.html> <out.png> 1200x900`.
 
 ## Report (under 10 lines)
 The full paths of the HTML and the screenshot, one line per option with its trade-off, and any question for the user. No HTML in the report.
