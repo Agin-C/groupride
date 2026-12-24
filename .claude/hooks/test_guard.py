@@ -14,6 +14,12 @@ CASES = [
     (None, "adb devices"), (None, "$ADB devices | head"), (None, "grep -rn 'adb shell' ."), (None, "which adb"), (None, "cat scripts/ui_check.py"),
     (None, "scripts/dev.sh test /tmp/s 2 3"), (None, """scripts/dev.sh emu sh -c '"$ADB" shell ls'"""),
     (None, "cat > a.md <<'E'\nadb shell ls\ngit push\nE\necho ok"), ("deny", "cat > a.md <<'E'\nx\nE\nadb shell ls"),
+    ("ask", """echo "it's done"; git push; echo 'ok'"""), ("deny", """echo "don't" && adb shell ls && echo "can't\""""),
+    ("ask", "ls # don't\ngit push # it's"), (None, "ls # git push"), ("ask", 'echo "a \\" b"; git push'),
+    ("deny", "if adb shell ls; then echo; fi"), ("deny", "while ! adb shell true; do sleep 1; done"),
+    ("deny", "timeout 10 adb shell ls"), ("ask", "timeout 5 git push"), ("deny", 'x="$(adb shell getprop a)"'),
+    ("deny", "python3 -B scripts/ui_check.py"), ("deny", 'python3 "/a b/ui_check.py" 2'), ("deny", '"/Users/a b/adb" shell ls'),
+    (None, 'grep -E "foo|adb" x'), (None, 'grep -E "x|adb shell" y'), (None, 'rg "(adb)" x'),
 ]
 bad = 0
 def check(want, got, what):

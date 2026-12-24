@@ -111,6 +111,7 @@ merge() {
     exit 3
   fi
   "$w/scripts/dev.sh" build || exit 1
+  git -C "$w" merge-base --is-ancestor main "$b" || { echo "main moved during the build; nothing merged. Run merge again."; exit 3; }
   # Git refuses by itself if this would overwrite uncommitted work in the main checkout.
   git -C "$MAIN" merge -q --no-ff --no-edit "$b" || die "not merged; the main checkout is unchanged unless git says otherwise above"
   git -C "$MAIN" worktree remove "$w" && git -C "$MAIN" branch -q -d "$b" && echo "MERGED $b into main (not pushed)"

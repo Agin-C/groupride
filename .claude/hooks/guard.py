@@ -8,19 +8,32 @@ Test: python3 .claude/hooks/test_guard.py
 """
 import json, os, re, subprocess, sys
 
-START = r"(?:^|[;&|(\n`]|\b(?:do|then|else|time|nohup)\s)\s*(?:\w+=\S*\s+)*"
+START = r"(?:^|[;&|(\n`]|\b(?:do|then|else|elif|if|while|until|time|nohup|exec)\s|\btimeout\s+(?:-\S+\s+)*\S+\s)\s*(?:!\s+)?(?:\w+=\S*\s+)*"
 PUSH = re.compile(START + r"git\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?push\b")
 GH = re.compile(START + r"gh\s+(?:pr\s+(?:create|merge)|release\s+(?:create|upload))\b")
-ADB = re.compile(START + r'"?(?:\$\{?ADB\}?|(?:[^\s"\';|&]*/)?adb)"?\s+([^;&|\n]*)')
-CHECK = re.compile(START + r"(?:python3?\s+)?\S*ui_check\.py\b")
+ADB = re.compile(START + r"(?:\$\{?ADB\}?|(?:[^\s\"';|&]*/)?adb)\s+([^;&|\n]*)")
+CHECK = re.compile(START + r"(?:python3?\s+(?:-\S+\s+)*)?\S*ui_check\.py\b")
 ADB_SAFE = {"devices", "version", "help", "get-state", "start-server", "wait-for-device"}
 
 
 def code_only(cmd):
     """Drops heredoc bodies and quoted text, so words in messages and files don't count."""
     cmd = re.sub(r"<<-?\s*['\"]?(\w+)['\"]?([^\n]*)\n.*?\n\s*\1(?=\n|$)", r"\2", cmd, flags=re.S)
-    cmd = re.sub(r"'[^']*'", "''", cmd)
-    return re.sub(r'"[^"]*\s[^"]*"', '""', cmd)
+    # One left-to-right pass, so an apostrophe inside double quotes or a comment doesn't open a string.
+    return re.sub(r"""'[^']*'|"((?:[^"\\]|\\.)*)"|(?<!\S)#[^\n]*""", unquote, cmd, flags=re.S)
+
+
+def unquote(m):
+    s = m.group(1)
+    if s is None:
+        return "''"
+    if "$(" in s:                                   # runs even inside double quotes
+        return s[s.index("$("):]
+    if re.fullmatch(r"\$\{?ADB\}?|(?:.*/)?adb", s):
+        return "adb"
+    if re.search(r"ui_check\.py$", s):
+        return "ui_check.py"
+    return '""' if re.search(r"[\s;&|()`]", s) else s
 
 
 def in_main_checkout(path):
