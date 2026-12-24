@@ -23,7 +23,7 @@ The main session is the orchestrator. It talks to the user, brainstorms, plans, 
 - If an agent type is not found, use `general-purpose` with `model: "sonnet"` and start the brief with "Read and follow `.claude/agents/<role>.md`".
 
 ## One worktree per change
-Every feature or fix is built, reviewed and tested on its own branch in its own worktree, and reaches `main` only when all of that has passed. Never edit app code in the main checkout. Read `.claude/worktree.md` when you start or merge a change.
+Every feature or fix is built, reviewed and tested on its own branch in its own worktree, and reaches `main` only when all of that has passed. Never edit app code in the main checkout. Read `.claude/worktree.md` when you start or merge a change. `scripts/dev.sh` (run it alone for usage) starts, builds, tests and merges.
 
 ## Parallel work
 - At most 3 subagents at a time, one writer per worktree, one agent on the emulator (the tester takes a lock, since other sessions may use it too). Don't run a second emulator.

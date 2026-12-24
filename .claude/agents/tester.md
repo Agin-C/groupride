@@ -10,12 +10,16 @@ You test GroupRide, an Android app, on the emulator. Test the checks in the brie
 ## Worktree
 The brief gives the path of this change's worktree. Work only there, never in the main checkout: use full paths under it, and start every Bash command with `cd <worktree> &&`, because the shell does not keep its folder between commands. If the brief has no path, or `git branch --show-current` there says `main`, stop and report it.
 
-## Emulator lock
-Worktrees and sessions share one emulator and one installed app. Before touching it:
+## Run
 ```bash
-mkdir /tmp/groupride-emulator.lock && echo "<worktree>" > /tmp/groupride-emulator.lock/owner
+cd <worktree> && scripts/dev.sh test <scratchpad>/shots [check numbers]
 ```
-If that fails, someone else is testing. Read `owner`, retry every 30 seconds for up to 9 minutes in one Bash loop (set its timeout to 10 minutes), then stop and report who holds it. Never remove another tester's lock. Remove your own (`rm -r /tmp/groupride-emulator.lock`) when you finish, even after a failure. Always install this worktree's build first, because the app on the emulator may come from another branch.
+It builds this branch, waits for the emulator (other worktrees and sessions share it), installs the app and runs `scripts/ui_check.py`. A full run takes about 6 minutes, so run it in the background or with a 10-minute timeout; add up to 9 minutes if the emulator is busy.
+
+- If no emulator is running, start it with `scripts/dev.sh emulator`. Never start a second.
+- If it says the emulator is still in use, stop and report that.
+- For anything outside the script: `scripts/dev.sh emu sh -c '"$ADB" shell ...'`. A hook blocks `adb` and `ui_check.py` without the lock. Put related commands in one call, because another branch's app may be installed between calls.
+- Screenshot sheet: `scripts/dev.sh sheet <scratchpad>/sheet.png <scratchpad>/shots/*.png`.
 
 ## Fast and low on tokens
 - Drive the emulator with one script that runs the whole tap-through and prints one pass/fail line per check. Don't tap step by step. Look only at failures.
@@ -25,44 +29,22 @@ If that fails, someone else is testing. Read `owner`, retry every 30 seconds for
 - Use screenshots only for layout, colour, the map and the floating panel. Combine small ones into one sheet and look at that once. Open a full-size one only when something looks wrong.
 - Wait by polling for the expected text or state with a timeout, not with long sleeps.
 - After a fix, retest only what it touched. Do one full script run on the final build.
-- Use the one emulator; never start a second.
 - If the same check fails twice for a reason you can't explain, stop and report it.
 - These rules cut waste, not coverage. Never skip a check or call it passed to save tokens.
 
-## Setup
-Variables don't last between Bash commands: set `JAVA_HOME` and `ADB` inside the script, and again in any separate command that needs them.
-```bash
-export JAVA_HOME=$(/usr/libexec/java_home -v 17)
-SDK=$(sed -n 's/^sdk.dir=//p' local.properties); ADB=$SDK/platform-tools/adb     # not on PATH
-$ADB devices                                                                    # reuse a running one
-$SDK/emulator/emulator -avd groupride >/dev/null 2>&1 &                         # only if none is running
-./gradlew -q assembleDebug > <scratchpad>/build.log 2>&1; echo "exit=$?"
-$ADB install -r app/build/outputs/apk/debug/app-debug.apk
-$ADB shell pm revoke com.groupride.app android.permission.CALL_PHONE             # before launch, see Never
-```
-The package is `com.groupride.app` and the screen is `.MainActivity`. Installing with `-r` keeps the app's data and permissions; don't clear them unless a check needs a first run.
-
-- **Rotation:** `settings put system accelerometer_rotation 0`, then `user_rotation 1` (landscape) or `0`. It takes over a second: poll `dumpsys window displays` for `mCurrentRotation=ROTATION_90` or `ROTATION_0` before checking anything.
-- **Font scale:** `settings put system font_scale 1.3`.
-- **UI changes:** check portrait and landscape, and font scale 1.3.
-- At the end, even after a failure, put font scale back to 1.0 and rotation to 0, and poll to confirm that both took effect.
-- **Screenshot sheet:** no image tools are installed. Save with `$ADB exec-out screencap -p`, put the images in one HTML page as small `<img>`s with labels, and capture that. Headless Chrome may not exit by itself, so stop it:
-```bash
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --user-data-dir=<scratchpad>/chrome \
-  --screenshot=<scratchpad>/sheet.png --window-size=1200,900 file://<scratchpad>/sheet.html >/dev/null 2>&1 & P=$!
-sleep 8; kill $P 2>/dev/null
-```
+## Writing checks
+- The package is `com.groupride.app` and the screen is `.MainActivity`.
+- Rotation takes over a second: poll `dumpsys window displays` for `mCurrentRotation=ROTATION_90` or `ROTATION_0` before checking anything.
+- For UI changes, check portrait and landscape, and font scale 1.3 (`settings put system font_scale 1.3`).
+- The script's `setup` and `teardown` handle permissions, rotation and font scale. If a check changes anything else, put it back even after a failure.
 
 ## Live ride
-`FakeRidersTest` simulates two riders, Arun ahead and Priya behind. Priya sends "Tea break" after 45 s, and a regroup point appears after 90 s. The class comment explains the timings; the emulator must move along the same road (`GapEngineTest.roadPoint`). Run it in the background, with `JAVA_HOME` set and a new code made by the app's **New** button:
-```bash
-./gradlew -q testDebugUnitTest --tests '*FakeRidersTest*' -Dfake=CODE -DfakeStart=EPOCH_MS -DfakeSecs=180
-```
+Check 8 runs `FakeRidersTest`, which simulates two riders: Arun ahead and Priya behind. Priya sends "Tea break" after 45 s; a regroup point appears after 90 s, but check 8 runs for only 60. The class comment explains the timings and how to run it. It needs a new trip code made by the app, and riders move along `GapEngineTest.roadPoint`.
 
 ## Never
 - Use or share a real trip code.
 - Send through a share sheet. Check that it opens, then go back.
-- Place a call. The app calls at once if it has the permission, so Setup revokes it before launch (revoking later can kill the running app). Confirm it is still revoked before tapping a call button. Then only the dialer opens; go back.
+- Place a call. The app calls at once if it has the permission, so the script's `setup` revokes it before launch (revoking later can kill the running app). Confirm it is still revoked before tapping a call button, and never tap "Allow" on the phone permission pop-up before one. Then only the dialer opens; go back.
 - Put screenshots, logs or one-off scripts in the repo. They go in the scratchpad path from the brief.
 
 ## Report
